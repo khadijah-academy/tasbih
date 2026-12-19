@@ -160,7 +160,7 @@ function render() {
       el.tplLine.textContent = 'بصمة الصوت جاهزة (' + a.tpl.rows + ' إطارًا) · الحدّ ' + settings.threshold.toFixed(2);
     } else {
       el.tplLine.hidden = false;
-      el.tplLine.textContent = 'لا بصمة لهذا الذكر، أعيدي التسجيل ليعمل العدّ بالمطابقة';
+      el.tplLine.textContent = 'لا بصمة لهذا الذكر، أعد التسجيل ليعمل العدّ بالمطابقة';
     }
     el.count.textContent = String(m.count);
     el.target.textContent = m.target ? '/ ' + m.target : '';
@@ -197,9 +197,9 @@ function render() {
 
   if (settings.mode === 'tap') {
     el.badge.hidden = true;
-    el.stateText.textContent = 'اضغطي الدائرة للعدّ';
+    el.stateText.textContent = 'اضغط الدائرة للعدّ';
     el.startBtn.classList.remove('stop', 'resume');
-    el.startBtn.textContent = 'ابدئي العدّ';
+    el.startBtn.textContent = 'ابدأ العدّ';
     el.startBtn.style.visibility = 'hidden';
     el.score.hidden = true;
     return;
@@ -212,10 +212,10 @@ function render() {
     el.badge.textContent = strat === 'match' ? 'مطابقة تسجيلي' : 'حسب الصوت';
     el.startBtn.classList.remove('resume');
     el.startBtn.classList.add('stop');
-    el.startBtn.textContent = 'أوقفي العدّ';
+    el.startBtn.textContent = 'أوقف العدّ';
     el.stateText.textContent = strat === 'match'
       ? (detectorPhase === 'speech' ? 'أسمعك… أقارن بتسجيلك' : 'أستمع… أقارن بتسجيلك')
-      : (detectorPhase === 'calibrate' ? 'اهدئي لحظة… أضبط الميكروفون'
+      : (detectorPhase === 'calibrate' ? 'اهدأ لحظة… أضبط الميكروفون'
         : detectorPhase === 'speech' ? 'أسمعك…' : 'أستمع…');
   } else if (listenState === 'paused') {
     el.badge.hidden = false;
@@ -227,11 +227,11 @@ function render() {
   } else {
     el.badge.hidden = true;
     el.startBtn.classList.remove('stop', 'resume');
-    el.stateText.textContent = a ? 'جاهز' : 'أضيفي ذكرك أولًا';
+    el.stateText.textContent = a ? 'جاهز' : 'أضف ذكرك أولًا';
     const tgt = m ? m.target : 0;
     const cnt = m ? m.count : 0;
-    if (tgt && cnt >= tgt) el.startBtn.textContent = 'ابدئي دورة جديدة';
-    else el.startBtn.textContent = 'ابدئي العدّ';
+    if (tgt && cnt >= tgt) el.startBtn.textContent = 'ابدأ دورة جديدة';
+    else el.startBtn.textContent = 'ابدأ العدّ';
   }
 
   if (listenState === 'listening' && strat === 'match' && lastScore) {
@@ -264,7 +264,7 @@ function openAdd() {
   el.addRecBtn.textContent = 'تسجيل الذكر';
   el.addPlayBtn.hidden = true;
   el.addRecTime.textContent = '—';
-  el.addHint.textContent = 'اكتبي الاسم، سجّلي الذكر بصوتك مرة واحدة، اختاري الهدف، ثم احفظي.';
+  el.addHint.textContent = 'اكتب الاسم، سجّل الذكر بصوتك مرة واحدة، اختر الهدف، ثم احفظ.';
   Array.prototype.forEach.call(el.addTargets.children, function (b) {
     b.classList.toggle('is-on', Number(b.dataset.t) === 33);
   });
@@ -298,7 +298,7 @@ el.addRecBtn.addEventListener('click', async function () {
     clearInterval(recTimer);
     const out = await recorder.stop();
     el.addRecBtn.textContent = 'تسجيل من جديد';
-    if (!out || !out.blob || out.blob.size < 800) { el.addHint.textContent = 'لم يُسجَّل شيء، حاولي مرة أخرى.'; return; }
+    if (!out || !out.blob || out.blob.size < 800) { el.addHint.textContent = 'لم يُسجَّل شيء، حاول مرة أخرى.'; return; }
     el.addHint.textContent = 'أحضّر بصمة الصوت…';
     let made = null;
     try { made = await buildTemplate(out.blob); } catch (e) { made = null; }
@@ -306,7 +306,7 @@ el.addRecBtn.addEventListener('click', async function () {
     el.addPlayBtn.hidden = false;
     el.addRecTime.textContent = secs(out.ms);
     el.addHint.textContent = made
-      ? 'البصمة جاهزة. اكتبي الاسم إن لم تكتبيه، ثم احفظي.'
+      ? 'البصمة جاهزة. اكتب الاسم إن لم تكتبه، ثم احفظ.'
       : 'حُفظ التسجيل لكن البصمة تعذّرت. يمكنك الحفظ والعدّ حسب الصوت، أو إعادة التسجيل.';
     return;
   }
@@ -314,8 +314,8 @@ el.addRecBtn.addEventListener('click', async function () {
     await recorder.start();
     recording = true;
     recTarget = 'new';
-    el.addRecBtn.textContent = 'أوقفي التسجيل';
-    el.addHint.textContent = 'جاري التسجيل… قولي ذكرك مرة واحدة بوضوح.';
+    el.addRecBtn.textContent = 'أوقف التسجيل';
+    el.addHint.textContent = 'جاري التسجيل… قل ذكرك مرة واحدة بوضوح.';
     const t0 = performance.now();
     clearInterval(recTimer);
     recTimer = setInterval(function () { el.addRecTime.textContent = secs(performance.now() - t0); }, 200);
@@ -337,8 +337,8 @@ el.addPlayBtn.addEventListener('click', function () {
 
 el.addSave.addEventListener('click', async function () {
   const name = (el.newName.value || '').trim();
-  if (!pending) { el.addHint.textContent = 'سجّلي الذكر أولًا.'; return; }
-  if (!name) { el.addHint.textContent = 'اكتبي اسم الذكر.'; el.newName.focus(); return; }
+  if (!pending) { el.addHint.textContent = 'سجّل الذكر أولًا.'; return; }
+  if (!name) { el.addHint.textContent = 'اكتب اسم الذكر.'; el.newName.focus(); return; }
   const id = uid();
   const rec = { id: id, blob: pending.blob, ms: pending.ms, type: pending.type, tpl: pending.tpl };
   try { await putItem(rec); } catch (e) { el.addHint.textContent = 'تعذّر الحفظ على هذا الجهاز.'; return; }
@@ -361,7 +361,7 @@ el.recBtn.addEventListener('click', async function () {
     recording = false;
     clearInterval(recTimer);
     const out = await recorder.stop();
-    if (!out || !out.blob || out.blob.size < 800) { toast('لم يُسجَّل شيء، حاولي مرة أخرى'); return; }
+    if (!out || !out.blob || out.blob.size < 800) { toast('لم يُسجَّل شيء، حاول مرة أخرى'); return; }
     let made = null;
     try { made = await buildTemplate(out.blob); } catch (e) { made = null; }
     a.blob = out.blob;
@@ -378,11 +378,11 @@ el.recBtn.addEventListener('click', async function () {
     await recorder.start();
     recording = true;
     recTarget = 'active';
-    el.recBtn.textContent = 'أوقفي التسجيل';
+    el.recBtn.textContent = 'أوقف التسجيل';
     const t0 = performance.now();
     clearInterval(recTimer);
     recTimer = setInterval(function () { el.recTime.textContent = secs(performance.now() - t0); }, 200);
-    toast('جاري التسجيل… قولي الذكر مرة واحدة');
+    toast('جاري التسجيل… قل الذكر مرة واحدة');
   } catch (err) {
     toast(micError(err));
   }
@@ -484,10 +484,10 @@ async function buildTemplate(blob) {
 /* ---------- العدّ ---------- */
 function micError(err) {
   const name = err && err.name ? err.name : '';
-  if (name === 'NotAllowedError' || name === 'SecurityError') return 'لم يُسمح باستخدام الميكروفون. اسمحي به من إعدادات المتصفح ثم أعيدي المحاولة.';
+  if (name === 'NotAllowedError' || name === 'SecurityError') return 'لم يُسمح باستخدام الميكروفون. اسمح به من إعدادات المتصفح ثم أعد المحاولة.';
   if (name === 'NotFoundError') return 'لم أجد ميكروفونًا في هذا الجهاز.';
-  if (!window.isSecureContext) return 'الميكروفون يعمل فقط عبر رابط آمن (https). افتحي التطبيق من رابطه.';
-  return 'تعذّر تشغيل الميكروفون. حاولي مرة أخرى.';
+  if (!window.isSecureContext) return 'الميكروفون يعمل فقط عبر رابط آمن (https). افتح التطبيق من رابطه.';
+  return 'تعذّر تشغيل الميكروفون. حاول مرة أخرى.';
 }
 
 function addCount() {
@@ -510,7 +510,7 @@ function addCount() {
     m.rounds += 1;
     saveSettings();
     render();
-    toast('أتممتِ الهدف. تقبّل الله منك.');
+    toast('أتممت الهدف. تقبّل الله منك.');
   }
 }
 
@@ -552,8 +552,8 @@ async function startListening() {
   if (settings.mode === 'tap') return;
   const a = active();
   const m = activeMeta();
-  if (!a || !m) { toast('أضيفي ذكرك أولًا.'); return; }
-  if (settings.method === 'match' && !a.tpl) { toast('هذا الذكر بلا بصمة صوت. سجّليه من جديد أو اختاري «حسب الصوت».'); return; }
+  if (!a || !m) { toast('أضف ذكرك أولًا.'); return; }
+  if (settings.method === 'match' && !a.tpl) { toast('هذا الذكر بلا بصمة صوت. سجّله من جديد أو اختر «حسب الصوت».'); return; }
 
   try {
     unlockAudio();
@@ -590,7 +590,7 @@ function startPauseWatch() {
       listenState = 'paused';
       el.meterFill.style.width = '0%';
       render();
-      toast('توقّف العدّ مؤقتًا بسبب السكون. اضغطي «متابعة» لاستكماله.');
+      toast('توقّف العدّ مؤقتًا بسبب السكون. اضغط «متابعة» لاستكماله.');
     }
   }, 1000);
 }
@@ -701,7 +701,7 @@ if ('serviceWorker' in navigator) {
   window.addEventListener('load', function () {
     navigator.serviceWorker.register('./sw.js').catch(function () {});
   });
-  /* صفحة قديمة محفوظة مع ملفات جديدة: أعيدي التحميل مرة واحدة */
+  /* صفحة قديمة محفوظة مع ملفات جديدة: أعد التحميل مرة واحدة */
   window.addEventListener('load', function () {
     if (document.getElementById('dhikrChips')) return;
     let done = null;

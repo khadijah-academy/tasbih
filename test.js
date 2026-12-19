@@ -92,7 +92,7 @@ function renderTemplate() {
   if (tpl) {
     el.tplState.textContent = 'البصمة جاهزة · ' + tpl.rows + ' إطارًا';
     el.playBtn.hidden = !clip;
-    el.recNote.textContent = 'سجّلي من جديد لو تغيّر الذكر أو تغيّرت طريقة قولك.';
+    el.recNote.textContent = 'سجّل من جديد لو تغيّر الذكر أو تغيّرت طريقة قولك.';
   } else {
     el.tplState.textContent = 'لا توجد بصمة';
     el.playBtn.hidden = true;
@@ -104,7 +104,7 @@ el.recBtn.addEventListener('click', async function () {
     recording = false;
     el.recBtn.textContent = 'تسجيل الذكر';
     const out = await recorder.stop();
-    if (!out || !out.blob || out.blob.size < 800) { el.recNote.textContent = 'لم يُسجَّل شيء، حاولي مرة أخرى.'; return; }
+    if (!out || !out.blob || out.blob.size < 800) { el.recNote.textContent = 'لم يُسجَّل شيء، حاول مرة أخرى.'; return; }
     clip = { blob: out.blob, ms: out.ms, type: out.blob.type };
     if (clipUrl) URL.revokeObjectURL(clipUrl);
     clipUrl = URL.createObjectURL(clip.blob);
@@ -120,14 +120,14 @@ el.recBtn.addEventListener('click', async function () {
     rows = [];
     renderTemplate();
     renderRows();
-    if (!made) el.recNote.textContent = 'تعذّر تحضير البصمة من هذا التسجيل. جرّبي تسجيلًا أوضح.';
+    if (!made) el.recNote.textContent = 'تعذّر تحضير البصمة من هذا التسجيل. جرّب تسجيلًا أوضح.';
     return;
   }
   try {
     await recorder.start();
     recording = true;
-    el.recBtn.textContent = 'أوقفي التسجيل';
-    el.recNote.textContent = 'جاري التسجيل… قولي ذكرك مرة واحدة بوضوح.';
+    el.recBtn.textContent = 'أوقف التسجيل';
+    el.recNote.textContent = 'جاري التسجيل… قل ذكرك مرة واحدة بوضوح.';
   } catch (err) {
     el.recNote.textContent = 'تعذّر تشغيل الميكروفون: ' + (err && err.name ? err.name : 'خطأ');
   }
@@ -216,18 +216,18 @@ const listener = createListener({
 });
 
 el.startBtn.addEventListener('click', async function () {
-  if (!tpl) { el.recNote.textContent = 'سجّلي ذكرك أولًا أو استخدمي التسجيل المحفوظ.'; return; }
+  if (!tpl) { el.recNote.textContent = 'سجّل ذكرك أولًا أو استخدم التسجيل المحفوظ.'; return; }
   if (listening) {
     listener.stop();
     listening = false;
-    el.startBtn.textContent = 'ابدئي الاستماع';
+    el.startBtn.textContent = 'ابدأ الاستماع';
     el.listenState.textContent = 'متوقّف';
     return;
   }
   try {
     await listener.start();
     listening = true;
-    el.startBtn.textContent = 'أوقفي الاستماع';
+    el.startBtn.textContent = 'أوقف الاستماع';
     el.listenState.textContent = 'يستمع…';
   } catch (err) {
     el.listenState.textContent = 'تعذّر الميكروفون';
@@ -283,7 +283,7 @@ function renderStats() {
   if (pos.length && neg.length && Math.min.apply(null, neg) > Math.max.apply(null, pos)) {
     el.thrHint.textContent = 'بينك وبين غيرك فرق واضح';
   } else if (pos.length && neg.length) {
-    el.thrHint.textContent = 'المدى متشابك، جرّبي تسجيلًا أوضح';
+    el.thrHint.textContent = 'المدى متشابك، جرّب تسجيلًا أوضح';
   } else {
     el.thrHint.textContent = '';
   }
@@ -298,20 +298,20 @@ el.suggestBtn.addEventListener('click', function () {
   const pos = rows.filter(function (r) { return r.label === 'pos' && r.d < 99; }).map(function (r) { return r.d; });
   const neg = rows.filter(function (r) { return r.label === 'neg' && r.d < 99; }).map(function (r) { return r.d; });
   if (!pos.length || !neg.length) {
-    el.saveNote.textContent = 'علّمي مقطعًا واحدًا على الأقل «ذكري» وآخر «ليس ذكري» ثم اطلبي الاقتراح.';
+    el.saveNote.textContent = 'علّم مقطعًا واحدًا على الأقل «ذكري» وآخر «ليس ذكري» ثم اطلب الاقتراح.';
     return;
   }
   const hi = Math.max.apply(null, pos);
   const lo = Math.min.apply(null, neg);
   if (lo <= hi) {
     el.saveNote.textContent = 'المدى متشابك: أعلى مسافة لذكرك ' + fmt(hi) + ' وأقل مسافة لغير ذكرك ' + fmt(lo) +
-      '. سجّلي بصمة أوضح أو قولي الذكر بوضوح أكثر.';
+      '. سجّل بصمة أوضح أو قل الذكر بوضوح أكثر.';
     return;
   }
   threshold = Math.round(((hi + lo) / 2) * 100) / 100;
   el.thr.value = String(threshold);
   renderRows();
-  el.saveNote.textContent = 'الحدّ المقترح ' + fmt(threshold) + ' (بين ' + fmt(hi) + ' و' + fmt(lo) + '). احفظيه ليعمل به التطبيق.';
+  el.saveNote.textContent = 'الحدّ المقترح ' + fmt(threshold) + ' (بين ' + fmt(hi) + ' و' + fmt(lo) + '). احفظه ليعمل به التطبيق.';
 });
 
 el.saveBtn.addEventListener('click', function () {
