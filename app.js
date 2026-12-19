@@ -1,26 +1,37 @@
 import { unlockAudio, playTap, playComplete } from './sound.js';
 import { createRecorder } from './recorder.js';
 import { createListener } from './listener.js';
-import { createRecognizer } from './recognizer.js';
-import { countMatches, normalizeArabic } from './matcher.js';
-import { saveClip, loadClip, clearClip } from './store.js';
+import { trimActive, extractFeatures } from './features.js';
+import { matchScore, DEFAULT_THRESHOLD } from './match.js';
+import { listItems, putItem, delItem, legacyClip, clearLegacy } from './store.js';
 
-const KEY = 'tasbih.settings.v3';
+const SET_KEY = 'tasbih.v5';
+const THR_KEY = 'tasbih.threshold.v1';
 const CIRC = 289.03;
 const PAUSE_AFTER_MS = 15000;
 
 const el = {
   modes: document.getElementById('modes'),
+  chips: document.getElementById('dhikrChips'),
+  addBtn: document.getElementById('addBtn'),
+  addCard: document.getElementById('addCard'),
+  addRecBtn: document.getElementById('addRecBtn'),
+  addPlayBtn: document.getElementById('addPlayBtn'),
+  addRecTime: document.getElementById('addRecTime'),
+  newName: document.getElementById('newName'),
+  addTargets: document.getElementById('addTargets'),
+  addSave: document.getElementById('addSave'),
+  addCancel: document.getElementById('addCancel'),
+  addHint: document.getElementById('addHint'),
   recCard: document.getElementById('recCard'),
   recBtn: document.getElementById('recBtn'),
   playBtn: document.getElementById('playBtn'),
+  renameBtn: document.getElementById('renameBtn'),
+  renameInput: document.getElementById('renameInput'),
   delBtn: document.getElementById('delBtn'),
   recName: document.getElementById('recName'),
   recTime: document.getElementById('recTime'),
-  recHint: document.getElementById('recHint'),
-  refText: document.getElementById('refText'),
-  refEdit: document.getElementById('refEdit'),
-  refInput: document.getElementById('refInput'),
+  tplLine: document.getElementById('tplLine'),
   circle: document.getElementById('circle'),
   count: document.getElementById('count'),
   target: document.getElementById('target'),
@@ -28,121 +39,187 @@ const el = {
   badge: document.getElementById('badge'),
   ring: document.getElementById('ringFg'),
   meterFill: document.getElementById('meterFill'),
-  meterMark: document.getElementById('meterMark'),
   startBtn: document.getElementById('startBtn'),
-  targets: document.getElementById('targets'),
+  method: document.getElementById('method'),
   gap: document.getElementById('gap'),
-  gapOpt: document.getElementById('gapOpt'),
   reset: document.getElementById('reset'),
   rounds: document.getElementById('rounds'),
   toast: document.getElementById('toast'),
-  checkText: document.getElementById('checkText')
+  score: document.getElementById('scoreLine')
 };
 
-const state = load();
-const recorder = createRecorder();
-const recognizer = createRecognizer();
-let clip = null;
+let settings = loadSettings();
+let items = [];              /* [{id, blob, ms, type, tpl}] */
 let clipUrl = null;
 let audio = null;
 let recording = false;
+let recTarget = null;        /* 'active' أو 'new' */
 let recTimer = null;
 let recStart = 0;
-let recogText = '';
+let pending = null;          /* ذكر جديد قبل الحفظ: {blob, ms, type, tpl, target} */
 let listenState = 'idle';
-let strategy = 'vad';
 let lastActivity = 0;
 let pauseWatch = null;
 let toastTimer = null;
 let detectorPhase = 'silence';
+let lastScore = null;
+const recorder = createRecorder();
 
-function load() {
-  const base = { mode: 'voice', count: 0, target: 33, rounds: 0, gap: 600, reference: '' };
+function readThreshold() {
   try {
-    const s = JSON.parse(localStorage.getItem(KEY) || 'null');
+    const v = Number(localStorage.getItem(THR_KEY));
+    if (Number.isFinite(v) && v > 0) return v;
+  } catch (e) {}
+  return DEFAULT_THRESHOLD;
+}
+
+function loadSettings() {
+  const base = { activeId: null, mode: 'voice', method: 'match', gap: 600, threshold: readThreshold(), order: [], meta: {} };
+  try {
+    const s = JSON.parse(localStorage.getItem(SET_KEY) || 'null');
     if (!s) return base;
     return {
+      activeId: typeof s.activeId === 'string' ? s.activeId : null,
       mode: s.mode === 'tap' ? 'tap' : 'voice',
-      count: Number.isFinite(s.count) && s.count >= 0 ? Math.floor(s.count) : 0,
-      target: [0, 33, 34, 100].indexOf(s.target) >= 0 ? s.target : 33,
-      rounds: Number.isFinite(s.rounds) && s.rounds >= 0 ? Math.floor(s.rounds) : 0,
+      method: s.method === 'level' ? 'level' : 'match',
       gap: [250, 400, 600, 850].indexOf(s.gap) >= 0 ? s.gap : 600,
-      reference: typeof s.reference === 'string' ? s.reference : ''
+      threshold: readThreshold(),
+      order: Array.isArray(s.order) ? s.order : [],
+      meta: s.meta && typeof s.meta === 'object' ? s.meta : {}
     };
   } catch (e) { return base; }
 }
 
-function save() {
-  try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) {}
+function saveSettings() {
+  try { localStorage.setItem(SET_KEY, JSON.stringify(settings)); } catch (e) {}
 }
+
+function meta(id) {
+  if (!settings.meta[id]) settings.meta[id] = { name: 'ذكر', target: 33, count: 0, rounds: 0 };
+  const m = settings.meta[id];
+  if (typeof m.name !== 'string') m.name = 'ذكر';
+  if ([0, 33, 34, 100].indexOf(m.target) < 0) m.target = 33;
+  if (!Number.isFinite(m.count) || m.count < 0) m.count = 0;
+  if (!Number.isFinite(m.rounds) || m.rounds < 0) m.rounds = 0;
+  return m;
+}
+
+function item(id) {
+  for (let i = 0; i < items.length; i++) if (items[i].id === id) return items[i];
+  return null;
+}
+
+function active() { return item(settings.activeId); }
+function activeMeta() { return settings.activeId ? meta(settings.activeId) : null; }
 
 function toast(msg) {
   el.toast.textContent = msg;
   el.toast.classList.add('show');
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(function () { el.toast.classList.remove('show'); }, 3000);
+  toastTimer = setTimeout(function () { el.toast.classList.remove('show'); }, 3200);
 }
 
-function buzz(pattern) {
-  try { if (navigator.vibrate) navigator.vibrate(pattern); } catch (e) {}
-}
-
+function buzz(p) { try { if (navigator.vibrate) navigator.vibrate(p); } catch (e) {} }
 function secs(ms) { return (ms / 1000).toFixed(1) + ' ث'; }
+function uid() { return 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6); }
+
+function activeStrategy() {
+  const a = active();
+  return (settings.method === 'match' && a && a.tpl) ? 'match' : 'level';
+}
 
 function render() {
-  el.count.textContent = String(state.count);
-  el.target.textContent = state.target ? '/ ' + state.target : '';
-  el.rounds.textContent = String(state.rounds);
+  /* شرائح الأذكار */
+  el.chips.innerHTML = '';
+  settings.order.forEach(function (id) {
+    const it = item(id);
+    if (!it) return;
+    const m = meta(id);
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'chip dhikr' + (id === settings.activeId ? ' is-on' : '');
+    b.textContent = m.name;
+    b.onclick = function () { switchTo(id); };
+    el.chips.appendChild(b);
+  });
 
-  const pct = state.target ? Math.min(1, state.count / state.target) : (state.count > 0 ? 1 : 0);
-  el.ring.style.strokeDashoffset = String(CIRC * (1 - pct));
+  const a = active();
+  const m = activeMeta();
 
-  document.body.classList.toggle('mode-tap', state.mode === 'tap');
+  if (a && m) {
+    el.recName.textContent = m.name;
+    el.recName.classList.remove('empty');
+    el.recTime.textContent = a.ms ? secs(a.ms) : '—';
+    el.playBtn.hidden = false;
+    el.renameBtn.hidden = false;
+    el.delBtn.hidden = false;
+    el.recBtn.hidden = false;
+    if (!recording) el.recBtn.textContent = 'تسجيل من جديد';
+    if (a.tpl) {
+      el.tplLine.hidden = false;
+      el.tplLine.textContent = 'بصمة الصوت جاهزة (' + a.tpl.rows + ' إطارًا) · الحدّ ' + settings.threshold.toFixed(2);
+    } else {
+      el.tplLine.hidden = false;
+      el.tplLine.textContent = 'لا بصمة لهذا الذكر، أعيدي التسجيل ليعمل العدّ بالمطابقة';
+    }
+    el.count.textContent = String(m.count);
+    el.target.textContent = m.target ? '/ ' + m.target : '';
+    el.rounds.textContent = String(m.rounds);
+    const pct = m.target ? Math.min(1, m.count / m.target) : (m.count > 0 ? 1 : 0);
+    el.ring.style.strokeDashoffset = String(CIRC * (1 - pct));
+    el.recCard.hidden = false;
+  } else {
+    el.recName.textContent = 'لا ذكر مختار';
+    el.recName.classList.add('empty');
+    el.recTime.textContent = '—';
+    el.playBtn.hidden = true;
+    el.renameBtn.hidden = true;
+    el.delBtn.hidden = true;
+    el.recBtn.hidden = true;
+    el.tplLine.hidden = true;
+    el.count.textContent = '0';
+    el.target.textContent = '';
+    el.rounds.textContent = '0';
+    el.ring.style.strokeDashoffset = String(CIRC);
+  }
+
+  document.body.classList.toggle('mode-tap', settings.mode === 'tap');
   Array.prototype.forEach.call(el.modes.children, function (b) {
-    b.classList.toggle('is-on', b.dataset.mode === state.mode);
+    b.classList.toggle('is-on', b.dataset.mode === settings.mode);
   });
-  Array.prototype.forEach.call(el.targets.children, function (b) {
-    b.classList.toggle('is-on', Number(b.dataset.t) === state.target);
+  Array.prototype.forEach.call(el.method.children, function (b) {
+    b.classList.toggle('is-on', b.dataset.method === settings.method);
   });
-  el.gap.value = String(state.gap);
-
-  el.refText.textContent = state.reference || 'لم تُحدَّد';
-  el.refText.classList.toggle('empty', !state.reference);
-
-  el.recName.textContent = clip ? 'تسجيلك المحفوظ' : 'لم تسجّلي ذكرًا بعد';
-  el.recName.classList.toggle('empty', !clip);
-  el.recTime.textContent = clip ? secs(clip.ms) : '—';
-  el.playBtn.hidden = !clip;
-  el.delBtn.hidden = !clip;
-  el.recHint.hidden = !!clip && !recording;
-  if (!recording) el.recBtn.textContent = clip ? 'تسجيل من جديد' : 'تسجيل الذكر';
+  el.gap.value = String(settings.gap);
 
   el.circle.classList.toggle('live', listenState === 'listening');
   el.circle.classList.toggle('paused', listenState === 'paused');
 
-  if (state.mode === 'tap') {
+  if (settings.mode === 'tap') {
     el.badge.hidden = true;
     el.stateText.textContent = 'اضغطي الدائرة للعدّ';
     el.startBtn.classList.remove('stop', 'resume');
     el.startBtn.textContent = 'ابدئي العدّ';
     el.startBtn.style.visibility = 'hidden';
+    el.score.hidden = true;
     return;
   }
-  el.startBtn.style.visibility = 'visible';
+  el.startBtn.style.visibility = a ? 'visible' : 'hidden';
 
+  const strat = activeStrategy();
   if (listenState === 'listening') {
     el.badge.hidden = false;
-    el.badge.textContent = strategy === 'speech' ? 'تعرّف على الكلام' : 'حسب الصوت';
+    el.badge.textContent = strat === 'match' ? 'مطابقة تسجيلي' : 'حسب الصوت';
     el.startBtn.classList.remove('resume');
     el.startBtn.classList.add('stop');
     el.startBtn.textContent = 'أوقفي العدّ';
-    el.stateText.textContent = strategy === 'speech'
-      ? (detectorPhase === 'speech' ? 'أسمعك… أتعرّف على الذكر' : 'أستمع… أتعرّف على الذكر')
+    el.stateText.textContent = strat === 'match'
+      ? (detectorPhase === 'speech' ? 'أسمعك… أقارن بتسجيلك' : 'أستمع… أقارن بتسجيلك')
       : (detectorPhase === 'calibrate' ? 'اهدئي لحظة… أضبط الميكروفون'
         : detectorPhase === 'speech' ? 'أسمعك…' : 'أستمع…');
   } else if (listenState === 'paused') {
     el.badge.hidden = false;
-    el.badge.textContent = strategy === 'speech' ? 'تعرّف على الكلام' : 'حسب الصوت';
+    el.badge.textContent = strat === 'match' ? 'مطابقة تسجيلي' : 'حسب الصوت';
     el.startBtn.classList.remove('stop');
     el.startBtn.classList.add('resume');
     el.startBtn.textContent = 'متابعة';
@@ -150,109 +227,259 @@ function render() {
   } else {
     el.badge.hidden = true;
     el.startBtn.classList.remove('stop', 'resume');
-    el.stateText.textContent = clip ? 'جاهز' : 'سجّلي ذكرك أولًا';
-    if (state.target && state.count >= state.target) el.startBtn.textContent = 'ابدئي دورة جديدة';
+    el.stateText.textContent = a ? 'جاهز' : 'أضيفي ذكرك أولًا';
+    const tgt = m ? m.target : 0;
+    const cnt = m ? m.count : 0;
+    if (tgt && cnt >= tgt) el.startBtn.textContent = 'ابدئي دورة جديدة';
     else el.startBtn.textContent = 'ابدئي العدّ';
+  }
+
+  if (listenState === 'listening' && strat === 'match' && lastScore) {
+    el.score.hidden = false;
+    el.score.textContent = lastScore.ok
+      ? 'مطابق · المسافة ' + lastScore.distance.toFixed(2)
+      : (lastScore.reason === 'duration' ? 'مرفوض · الطول مختلف' : 'مرفوض · المسافة ' + lastScore.distance.toFixed(2));
+    el.score.classList.toggle('bad', !lastScore.ok);
+  } else {
+    el.score.hidden = true;
   }
 }
 
-/* ---------- التسجيل ---------- */
-el.recBtn.addEventListener('click', async function () {
-  if (recording) {
+/* ---------- الأذكار ---------- */
+function switchTo(id) {
+  if (id === settings.activeId) return;
+  if (listenState !== 'idle') stopListening();
+  settings.activeId = id;
+  saveSettings();
+  lastScore = null;
+  el.renameInput.hidden = true;
+  render();
+}
+
+function openAdd() {
+  if (listenState !== 'idle') stopListening();
+  pending = null;
+  el.addCard.hidden = false;
+  el.newName.value = '';
+  el.addRecBtn.textContent = 'تسجيل الذكر';
+  el.addPlayBtn.hidden = true;
+  el.addRecTime.textContent = '—';
+  el.addHint.textContent = 'اكتبي الاسم، سجّلي الذكر بصوتك مرة واحدة، اختاري الهدف، ثم احفظي.';
+  Array.prototype.forEach.call(el.addTargets.children, function (b) {
+    b.classList.toggle('is-on', Number(b.dataset.t) === 33);
+  });
+  el.newName.focus();
+}
+
+function closeAdd() {
+  pending = null;
+  el.addCard.hidden = true;
+  if (recording && recTarget === 'new') { recording = false; clearInterval(recTimer); recorder.cancel(); }
+}
+
+el.addBtn.addEventListener('click', openAdd);
+el.addCancel.addEventListener('click', closeAdd);
+
+el.addTargets.addEventListener('click', function (e) {
+  const b = e.target.closest('.chip');
+  if (!b) return;
+  Array.prototype.forEach.call(el.addTargets.children, function (x) { x.classList.toggle('is-on', x === b); });
+  if (pending) pending.target = Number(b.dataset.t);
+});
+
+function addTargetValue() {
+  const on = el.addTargets.querySelector('.chip.is-on');
+  return on ? Number(on.dataset.t) : 33;
+}
+
+el.addRecBtn.addEventListener('click', async function () {
+  if (recording && recTarget === 'new') {
     recording = false;
     clearInterval(recTimer);
-    recognizer.stop();
     const out = await recorder.stop();
-    if (out && out.blob && out.blob.size > 800) {
-      clip = { blob: out.blob, ms: out.ms, type: out.blob.type };
-      try { await saveClip(clip.blob, { ms: clip.ms, type: clip.type }); } catch (e) {}
-      if (clipUrl) URL.revokeObjectURL(clipUrl);
-      clipUrl = URL.createObjectURL(clip.blob);
-
-      const said = normalizeArabic(recogText);
-      if (said) {
-        state.reference = said;
-        save();
-        toast('تم حفظ التسجيل وعبارة الذكر');
-      } else {
-        toast('تم حفظ التسجيل. اكتبي عبارة الذكر في الخانة لتُحسب التكرارات بدقة');
-      }
-    } else {
-      toast('لم يُسجَّل شيء، حاولي مرة أخرى');
-    }
-    recogText = '';
-    el.recHint.textContent = 'قولي ذكرك مرة واحدة بوضوح، ثم أوقفي التسجيل. التسجيل يبقى على هاتفك.';
-    render();
+    el.addRecBtn.textContent = 'تسجيل من جديد';
+    if (!out || !out.blob || out.blob.size < 800) { el.addHint.textContent = 'لم يُسجَّل شيء، حاولي مرة أخرى.'; return; }
+    el.addHint.textContent = 'أحضّر بصمة الصوت…';
+    let made = null;
+    try { made = await buildTemplate(out.blob); } catch (e) { made = null; }
+    pending = { blob: out.blob, ms: out.ms, type: out.blob.type, tpl: made, target: addTargetValue() };
+    el.addPlayBtn.hidden = false;
+    el.addRecTime.textContent = secs(out.ms);
+    el.addHint.textContent = made
+      ? 'البصمة جاهزة. اكتبي الاسم إن لم تكتبيه، ثم احفظي.'
+      : 'حُفظ التسجيل لكن البصمة تعذّرت. يمكنك الحفظ والعدّ حسب الصوت، أو إعادة التسجيل.';
     return;
   }
-
   try {
     await recorder.start();
     recording = true;
-    recogText = '';
-    recStart = performance.now();
-    el.recBtn.textContent = 'أوقفي التسجيل';
-    el.recBtn.classList.add('rec-on');
-    el.recHint.hidden = false;
-    el.recHint.textContent = 'جاري التسجيل… قولي ذكرك مرة واحدة بوضوح.';
-    recognizer.localReady('ar-SA').then(function (ok) {
-      if (ok && recording) {
-        recognizer.startLocal({ lang: 'ar-SA', onFinal: function (t) { recogText += ' ' + t; } });
-      }
-    });
+    recTarget = 'new';
+    el.addRecBtn.textContent = 'أوقفي التسجيل';
+    el.addHint.textContent = 'جاري التسجيل… قولي ذكرك مرة واحدة بوضوح.';
+    const t0 = performance.now();
     clearInterval(recTimer);
-    recTimer = setInterval(function () {
-      el.recTime.textContent = secs(performance.now() - recStart);
-    }, 200);
+    recTimer = setInterval(function () { el.addRecTime.textContent = secs(performance.now() - t0); }, 200);
+  } catch (err) {
+    el.addHint.textContent = micError(err);
+  }
+});
+
+el.addPlayBtn.addEventListener('click', function () {
+  if (!pending) return;
+  unlockAudio();
+  if (audio && !audio.paused) { audio.pause(); el.addPlayBtn.textContent = 'استماع'; return; }
+  const url = URL.createObjectURL(pending.blob);
+  audio = new Audio(url);
+  el.addPlayBtn.textContent = 'إيقاف';
+  audio.onended = function () { el.addPlayBtn.textContent = 'استماع'; URL.revokeObjectURL(url); };
+  audio.play().catch(function () { el.addPlayBtn.textContent = 'استماع'; });
+});
+
+el.addSave.addEventListener('click', async function () {
+  const name = (el.newName.value || '').trim();
+  if (!pending) { el.addHint.textContent = 'سجّلي الذكر أولًا.'; return; }
+  if (!name) { el.addHint.textContent = 'اكتبي اسم الذكر.'; el.newName.focus(); return; }
+  const id = uid();
+  const rec = { id: id, blob: pending.blob, ms: pending.ms, type: pending.type, tpl: pending.tpl };
+  try { await putItem(rec); } catch (e) { el.addHint.textContent = 'تعذّر الحفظ على هذا الجهاز.'; return; }
+  items.push(rec);
+  settings.order.push(id);
+  settings.meta[id] = { name: name, target: pending.target, count: 0, rounds: 0 };
+  settings.activeId = id;
+  saveSettings();
+  pending = null;
+  el.addCard.hidden = true;
+  toast('أُضيف الذكر: ' + name);
+  render();
+});
+
+/* ---------- التسجيل للذكر المختار ---------- */
+el.recBtn.addEventListener('click', async function () {
+  const a = active();
+  if (!a) return;
+  if (recording && recTarget === 'active') {
+    recording = false;
+    clearInterval(recTimer);
+    const out = await recorder.stop();
+    if (!out || !out.blob || out.blob.size < 800) { toast('لم يُسجَّل شيء، حاولي مرة أخرى'); return; }
+    let made = null;
+    try { made = await buildTemplate(out.blob); } catch (e) { made = null; }
+    a.blob = out.blob;
+    a.ms = out.ms;
+    a.type = out.blob.type;
+    a.tpl = made;
+    try { await putItem(a); } catch (e) {}
+    lastScore = null;
+    toast(made ? 'حُدِّث التسجيل وبصمة الصوت' : 'حُدِّث التسجيل، لكن البصمة تعذّرت');
+    render();
+    return;
+  }
+  try {
+    await recorder.start();
+    recording = true;
+    recTarget = 'active';
+    el.recBtn.textContent = 'أوقفي التسجيل';
+    const t0 = performance.now();
+    clearInterval(recTimer);
+    recTimer = setInterval(function () { el.recTime.textContent = secs(performance.now() - t0); }, 200);
+    toast('جاري التسجيل… قولي الذكر مرة واحدة');
   } catch (err) {
     toast(micError(err));
   }
 });
 
 el.playBtn.addEventListener('click', function () {
-  if (!clip) return;
+  const a = active();
+  if (!a) return;
   unlockAudio();
   if (audio && !audio.paused) { audio.pause(); el.playBtn.textContent = 'استماع'; return; }
-  if (!clipUrl) clipUrl = URL.createObjectURL(clip.blob);
-  audio = new Audio(clipUrl);
+  const url = URL.createObjectURL(a.blob);
+  audio = new Audio(url);
   el.playBtn.textContent = 'إيقاف';
-  audio.onended = function () { el.playBtn.textContent = 'استماع'; };
+  audio.onended = function () { el.playBtn.textContent = 'استماع'; URL.revokeObjectURL(url); };
   audio.play().catch(function () { el.playBtn.textContent = 'استماع'; toast('تعذّر تشغيل التسجيل'); });
 });
 
-el.delBtn.addEventListener('click', async function () {
-  try { await clearClip(); } catch (e) {}
-  clip = null;
-  if (clipUrl) { URL.revokeObjectURL(clipUrl); clipUrl = null; }
-  el.playBtn.textContent = 'استماع';
-  toast('تم حذف التسجيل');
-  render();
-});
-
-el.refEdit.addEventListener('click', function () {
-  const open = el.refInput.hidden;
-  el.refInput.hidden = !open;
-  if (open) {
-    el.refInput.value = state.reference || '';
-    el.refInput.focus();
+el.renameBtn.addEventListener('click', function () {
+  const m = activeMeta();
+  if (!m) return;
+  if (el.renameInput.hidden) {
+    el.renameInput.hidden = false;
+    el.renameInput.value = m.name;
+    el.renameInput.focus();
+  } else {
+    commitRename();
   }
 });
 
-function commitReference() {
-  const v = normalizeArabic(el.refInput.value);
-  state.reference = v;
-  save();
-  el.refInput.hidden = true;
+function commitRename() {
+  const m = activeMeta();
+  if (!m) return;
+  const v = (el.renameInput.value || '').trim();
+  if (v) { m.name = v; saveSettings(); }
+  el.renameInput.hidden = true;
   render();
-  if (v) toast('حُفظت عبارة الذكر');
 }
 
-el.refInput.addEventListener('keydown', function (e) {
-  if (e.key === 'Enter') { e.preventDefault(); commitReference(); }
+el.renameInput.addEventListener('keydown', function (e) {
+  if (e.key === 'Enter') { e.preventDefault(); commitRename(); }
 });
-el.refInput.addEventListener('blur', function () {
-  if (!el.refInput.hidden) commitReference();
+el.renameInput.addEventListener('blur', function () {
+  if (!el.renameInput.hidden) commitRename();
 });
+
+el.delBtn.addEventListener('click', async function () {
+  const a = active();
+  const m = activeMeta();
+  if (!a || !m) return;
+  if (!window.confirm('حذف «' + m.name + '» وتسجيله من هذا الهاتف؟')) return;
+  try { await delItem(a.id); } catch (e) {}
+  items = items.filter(function (x) { return x.id !== a.id; });
+  settings.order = settings.order.filter(function (x) { return x !== a.id; });
+  delete settings.meta[a.id];
+  settings.activeId = settings.order.length ? settings.order[0] : null;
+  saveSettings();
+  if (listenState !== 'idle') stopListening();
+  toast('حُذف الذكر');
+  render();
+});
+
+/* ---------- الصوت ---------- */
+let audioCtx = null;
+function ac() {
+  if (!audioCtx) {
+    const C = window.AudioContext || window.webkitAudioContext;
+    if (!C) return null;
+    audioCtx = new C();
+  }
+  return audioCtx;
+}
+
+async function decodeToMono(blob) {
+  const c = ac();
+  if (!c) return null;
+  const buf = await blob.arrayBuffer();
+  const audioBuf = await new Promise(function (res, rej) {
+    const p = c.decodeAudioData(buf.slice(0), res, rej);
+    if (p && p.then) p.then(res, rej);
+  });
+  const n = audioBuf.length;
+  const out = new Float32Array(n);
+  for (let ch = 0; ch < audioBuf.numberOfChannels; ch++) {
+    const d = audioBuf.getChannelData(ch);
+    for (let i = 0; i < n; i++) out[i] += d[i] / audioBuf.numberOfChannels;
+  }
+  return { samples: out, fs: audioBuf.sampleRate };
+}
+
+async function buildTemplate(blob) {
+  const mono = await decodeToMono(blob);
+  if (!mono) return null;
+  const f = extractFeatures(trimActive(mono.samples, mono.fs), mono.fs);
+  if (!f || f.rows < 8) return null;
+  for (let i = 0; i < f.data.length; i++) if (!isFinite(f.data[i])) return null;
+  return { data: f.data, rows: f.rows, cols: f.cols, fs: f.fs };
+}
 
 /* ---------- العدّ ---------- */
 function micError(err) {
@@ -265,95 +492,77 @@ function micError(err) {
 
 function addCount() {
   if (listenState === 'paused') return;
-  state.count += 1;
-  if (state.count > 9999) state.count = 9999;
+  const m = activeMeta();
+  if (!m) return;
+  m.count += 1;
+  if (m.count > 9999) m.count = 9999;
   el.circle.classList.remove('pop');
   void el.circle.offsetWidth;
   el.circle.classList.add('pop');
   lastActivity = Date.now();
-  save();
+  saveSettings();
   render();
 
-  if (state.target && state.count === state.target) {
+  if (m.target && m.count === m.target) {
     playComplete();
     buzz([0, 20, 60, 20]);
-    if (listenState === 'listening') stopListening('done');
-    state.rounds += 1;
-    save();
+    if (listenState === 'listening') stopListening();
+    m.rounds += 1;
+    saveSettings();
     render();
     toast('أتممتِ الهدف. تقبّل الله منك.');
   }
 }
 
+function handleUtterance(samples, fs) {
+  if (listenState !== 'listening') return;
+  const a = active();
+  if (!a) return;
+  lastActivity = Date.now();
+  if (activeStrategy() === 'level') {
+    playTap(); buzz(10); addCount();
+    return;
+  }
+  let f = null;
+  try { f = extractFeatures(trimActive(samples, fs), fs); } catch (e) { f = null; }
+  if (!f) return;
+  for (let i = 0; i < f.data.length; i++) if (!isFinite(f.data[i])) return;
+  const r = matchScore(a.tpl, f, { threshold: settings.threshold });
+  lastScore = r;
+  if (r.ok) { playTap(); buzz(10); addCount(); }
+  else render();
+}
+
 const listener = createListener({
-  get gapMs() { return state.gap; },
+  get gapMs() { return settings.gap; },
   onLevel: function (rms, threshold) {
     const thr = threshold || 0.01;
     el.meterFill.style.width = Math.min(100, Math.round((rms / (thr * 3)) * 100)) + '%';
-    el.meterMark.style.left = '33%';
   },
   onState: function (phase) {
     detectorPhase = phase;
-    if (listenState === 'listening' && phase === 'speech') {
-      lastActivity = Date.now();
-      render();
-    }
+    if (listenState === 'listening' && phase === 'speech') { lastActivity = Date.now(); render(); }
   },
-  onCount: function () {
-    if (strategy !== 'vad') return;
-    lastActivity = Date.now();
-    playTap();
-    buzz(10);
-    addCount();
-  }
+  onUtterance: handleUtterance
 });
-
-function handleTranscript(text) {
-  lastActivity = Date.now();
-  const hits = countMatches(text, state.reference);
-  if (hits > 0) {
-    for (let i = 0; i < hits; i++) {
-      playTap();
-      buzz(10);
-      addCount();
-    }
-  }
-  return hits;
-}
-
-/* التعرّف المحلي: تحقّق فقط، لا يغيّر العدّ */
-function startLocalCheck() {
-  const ok = recognizer.startLocal({
-    lang: 'ar-SA',
-    onFinal: function (text) {
-      lastActivity = Date.now();
-      const hits = countMatches(text, state.reference);
-      el.checkText.hidden = false;
-      el.checkText.textContent = hits > 0 ? 'التحقّق المحلي: العبارة مطابقة' : 'التحقّق المحلي: لم أتعرّف على العبارة';
-    },
-    onError: function () { el.checkText.hidden = true; }
-  });
-  if (!ok) el.checkText.hidden = true;
-}
 
 async function startListening() {
   if (!window.isSecureContext) { toast('الميكروفون يعمل فقط عبر رابط آمن (https).'); return; }
   if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { toast('هذا المتصفح لا يدعم الميكروفون.'); return; }
-  if (state.mode === 'tap') return;
-
-  strategy = 'vad';
+  if (settings.mode === 'tap') return;
+  const a = active();
+  const m = activeMeta();
+  if (!a || !m) { toast('أضيفي ذكرك أولًا.'); return; }
+  if (settings.method === 'match' && !a.tpl) { toast('هذا الذكر بلا بصمة صوت. سجّليه من جديد أو اختاري «حسب الصوت».'); return; }
 
   try {
     unlockAudio();
-    if (state.target && state.count >= state.target) { state.count = 0; save(); }
+    if (m.target && m.count >= m.target) { m.count = 0; saveSettings(); }
+    lastScore = null;
     await listener.start();
     listenState = 'listening';
     lastActivity = Date.now();
     detectorPhase = 'calibrate';
-    el.checkText.hidden = true;
-    recognizer.localReady('ar-SA').then(function (ok) {
-      if (ok && listenState === 'listening') startLocalCheck();
-    });
     startPauseWatch();
     render();
   } catch (err) {
@@ -365,7 +574,6 @@ async function startListening() {
 
 function stopListening() {
   try { listener.stop(); } catch (e) {}
-  try { recognizer.stop(); } catch (e) {}
   stopPauseWatch();
   listenState = 'idle';
   el.meterFill.style.width = '0%';
@@ -378,7 +586,6 @@ function startPauseWatch() {
     if (listenState !== 'listening') return;
     if (Date.now() - lastActivity > PAUSE_AFTER_MS) {
       try { listener.stop(); } catch (e) {}
-      try { recognizer.stop(); } catch (e) {}
       stopPauseWatch();
       listenState = 'paused';
       el.meterFill.style.width = '0%';
@@ -394,44 +601,48 @@ function stopPauseWatch() {
 }
 
 el.startBtn.addEventListener('click', function () {
-  if (state.mode === 'tap') return;
+  if (settings.mode === 'tap') return;
   if (listenState === 'listening') stopListening();
   else startListening();
 });
 
 el.circle.addEventListener('click', function () {
   unlockAudio();
-  if (state.mode !== 'tap') return;
-  playTap();
-  buzz(10);
-  addCount();
+  if (settings.mode !== 'tap') return;
+  playTap(); buzz(10); addCount();
 });
 
 el.modes.addEventListener('click', function (e) {
   const b = e.target.closest('.mode');
   if (!b) return;
   if (listenState !== 'idle') stopListening();
-  state.mode = b.dataset.mode;
-  save();
+  settings.mode = b.dataset.mode;
+  saveSettings();
   render();
 });
 
-el.targets.addEventListener('click', function (e) {
-  const b = e.target.closest('.chip');
+el.method.addEventListener('click', function (e) {
+  const b = e.target.closest('.method-btn');
   if (!b) return;
-  state.target = Number(b.dataset.t);
-  save();
+  const a = active();
+  if (b.dataset.method === 'match' && a && !a.tpl) { toast('هذا الذكر بلا بصمة صوت بعد.'); return; }
+  if (listenState !== 'idle') stopListening();
+  settings.method = b.dataset.method;
+  lastScore = null;
+  saveSettings();
   render();
 });
 
 el.gap.addEventListener('change', function () {
-  state.gap = Number(el.gap.value);
-  save();
+  settings.gap = Number(el.gap.value);
+  saveSettings();
 });
 
 el.reset.addEventListener('click', function () {
-  state.count = 0;
-  save();
+  const m = activeMeta();
+  if (!m) return;
+  m.count = 0;
+  saveSettings();
   render();
   toast('تم تصفير العدّاد');
 });
@@ -440,14 +651,43 @@ document.addEventListener('visibilitychange', function () {
   if (document.visibilityState === 'hidden' && listenState !== 'idle') stopListening();
 });
 
+/* ---------- الإقلاع ---------- */
 (async function () {
-  try {
-    const saved = await loadClip();
-    if (saved && saved.blob) {
-      clip = { blob: saved.blob, ms: (saved.meta && saved.meta.ms) || 0, type: saved.blob.type };
-      clipUrl = URL.createObjectURL(saved.blob);
+  settings.threshold = readThreshold();
+  try { items = await listItems(); } catch (e) { items = []; }
+
+  if (!items.length) {
+    const legacy = await legacyClip().catch(function () { return null; });
+    if (legacy && legacy.blob) {
+      const made = (legacy.meta && legacy.meta.tpl && legacy.meta.tpl.data)
+        ? legacy.meta.tpl
+        : await buildTemplate(legacy.blob).catch(function () { return null; });
+      const rec = { id: uid(), blob: legacy.blob, ms: (legacy.meta && legacy.meta.ms) || 0, type: legacy.blob.type, tpl: made };
+      try { await putItem(rec); } catch (e) {}
+      items.push(rec);
+      settings.order = [rec.id];
+      settings.meta[rec.id] = { name: 'ذكري', target: 33, count: 0, rounds: 0 };
+      settings.activeId = rec.id;
+      saveSettings();
+      clearLegacy().catch(function () {});
     }
-  } catch (e) {}
+  }
+
+  /* ترتيب الشرائح بحسب المحفوظ، وإضافة أي ذكر محفوظ ليس في الترتيب */
+  const known = {};
+  settings.order = settings.order.filter(function (id) {
+    if (!item(id) || known[id]) return false;
+    known[id] = true;
+    return true;
+  });
+  items.forEach(function (it) {
+    if (!known[it.id]) { settings.order.push(it.id); known[it.id] = true; }
+  });
+  if (!settings.activeId || !item(settings.activeId)) {
+    settings.activeId = settings.order.length ? settings.order[0] : null;
+  }
+  saveSettings();
+  if (!settings.activeId) el.addCard.hidden = false;
   render();
 })();
 
@@ -458,100 +698,20 @@ if ('serviceWorker' in navigator) {
 }
 
 /* خطّاف للفحص فقط */
-window.__tasbih = { feed: handleTranscript, state: state, ref: function () { return state.reference; } };
-
-/* ---------- فحص ذاتي ---------- */
-const q = new URLSearchParams(location.search);
-
-function postResult(text) {
-  try { fetch('/result', { method: 'POST', body: text }); } catch (e) {}
-}
-
-if (q.get('selftest') === 'rec') {
-  (async function () {
-    const out = [];
-    const sleep = function (ms) { return new Promise(function (r) { setTimeout(r, ms); }); };
-    try {
-      await recorder.start();
-      await sleep(1400);
-      const r = await recorder.stop();
-      out.push((r && r.blob.size > 800 ? 'PASS ' : 'FAIL ') + 'تسجيل من الميكروفون :: ' + (r ? r.blob.size + ' bytes · ' + r.ms + 'ms · ' + r.blob.type : 'none'));
-      if (r && r.blob) {
-        await saveClip(r.blob, { ms: r.ms, type: r.blob.type });
-        const back = await loadClip();
-        out.push((back && back.blob && back.blob.size === r.blob.size ? 'PASS ' : 'FAIL ') + 'حفظ التسجيل واسترجاعه :: ' + (back && back.blob ? back.blob.size : 0));
-      }
-    } catch (e) { out.push('ERROR ' + e.message); }
-    postResult(out.join('\n'));
-  })();
-}
-
-if (q.get('selftest') === 'mic') {
-  const seconds = Number(q.get('secs') || 22);
-  (async function () {
-    state.mode = 'voice';
-    state.target = Number(q.get('target') || 0);
-    state.count = 0;
-    state.reference = q.get('ref') || '';
-    render();
-    await new Promise(function (r) { setTimeout(r, 400); });
-    await startListening();
-    const started = Date.now();
-    const trace = [];
-    const watch = setInterval(function () {
-      trace.push(Math.round((Date.now() - started) / 1000) + 's:' + state.count + ':' + listenState + ':' + strategy);
-    }, 2000);
-    await new Promise(function (r) { setTimeout(r, seconds * 1000); });
-    clearInterval(watch);
-    const finalCount = state.count;
-    const finalState = listenState;
-    stopListening();
-    postResult('MICTEST_COUNT=' + finalCount + '\nSTATE=' + finalState + '\nSTRATEGY=' + strategy + '\nTRACE=' + trace.join(' '));
-  })();
-}
-
-if (q.get('selftest') === 'pause') {
-  (async function () {
-    state.mode = 'voice';
-    state.target = 0;
-    state.count = 0;
-    state.reference = '';
-    render();
-    await new Promise(function (r) { setTimeout(r, 300); });
-    await startListening();
-    const t0 = Date.now();
-    const log = [];
-    const iv = setInterval(function () {
-      log.push(Math.round((Date.now() - t0) / 1000) + 's:' + listenState + ':' + state.count);
-      if (listenState === 'paused') {
-        clearInterval(iv);
-        postResult('PAUSE_TEST\n' + log.join('\n') + '\nBUTTON=' + el.startBtn.textContent + '\nSTATETEXT=' + el.stateText.textContent + '\nBADGE=' + el.badge.textContent + ' hidden=' + el.badge.hidden);
-      }
-    }, 1000);
-  })();
-}
-
-if (q.get('selftest') === 'speechsim') {
-  (async function () {
-    state.mode = 'voice';
-    state.target = 0;
-    state.count = 0;
-    state.reference = 'سبحان الله';
-    render();
-    const lines = [];
-    const feed = function (t, expect) {
-      const before = state.count;
-      const hits = handleTranscript(t);
-      lines.push('"' + t + '" → ' + hits + ' (متوقع ' + expect + ') ' + ((hits === expect) ? 'OK' : 'FAIL'));
-    };
-    feed('سبحان الله', 1);
-    feed('سُبْحَانَ اللَّهِ', 1);
-    feed('سبحان الله سبحان الله', 2);
-    feed('الحمد لله', 0);
-    feed('ازيك يا حبيبتي', 0);
-    feed('سبحان الله وبحمده', 1);
-    feed('سبحانك اللهم', 0);
-    const fails = lines.filter(function (l) { return l.indexOf('FAIL') >= 0; }).length;
-    postResult('SPEECHSIM total=' + state.count + ' fails=' + fails + '\n' + lines.join('\n'));
-  })();
-}
+window.__tasbih = {
+  feed: handleUtterance,
+  get items() { return items.map(function (i) { return { id: i.id, ms: i.ms, rows: i.tpl ? i.tpl.rows : 0 }; }); },
+  get settings() { return settings; },
+  get lastScore() { return lastScore; },
+  threshold: function (v) { settings.threshold = v; saveSettings(); render(); },
+  addItem: async function (name, blob, tpl, target) {
+    const rec = { id: uid(), blob: blob, ms: 0, type: blob.type, tpl: tpl };
+    await putItem(rec);
+    items.push(rec);
+    settings.order.push(rec.id);
+    settings.meta[rec.id] = { name: name, target: target || 33, count: 0, rounds: 0 };
+    settings.activeId = rec.id;
+    saveSettings(); render();
+    return rec.id;
+  }
+};

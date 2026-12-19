@@ -1,4 +1,4 @@
-const CACHE = 'tasbih-v3';
+const CACHE = 'tasbih-v5';
 const ASSETS = [
   './',
   './index.html',
@@ -9,8 +9,11 @@ const ASSETS = [
   './listener.js',
   './recorder.js',
   './store.js',
-  './matcher.js',
-  './recognizer.js',
+  './features.js',
+  './dtw.js',
+  './match.js',
+  './test.html',
+  './test.js',
   './manifest.webmanifest',
   './icon-192.png',
   './icon-512.png',

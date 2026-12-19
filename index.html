@@ -4,7 +4,7 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
 <title>عِداد التسبيح</title>
-<meta name="description" content="سجّلي ذكرك بصوتك، ثم كرّريه، والتطبيق يعدّ التكرارات. يعمل دون إنترنت." />
+<meta name="description" content="سجّلي أذكارك بصوتك، ثم كرّريها، والتطبيق يعرف الذكر ويعدّه. يعمل دون إنترنت." />
 <meta name="theme-color" content="#0b2b26" />
 <link rel="manifest" href="./manifest.webmanifest" />
 <link rel="icon" href="./icon-192.png" sizes="192x192" />
@@ -15,7 +15,7 @@
 <div class="app">
   <header class="top">
     <h1>عِداد التسبيح</h1>
-    <p class="sub">سجّلي ذكرك بصوتك، ثم كرّريه، والتطبيق يعدّ التكرارات</p>
+    <p class="sub">سجّلي ذكرك بصوتك، ثم كرّريه، والتطبيق يعرف ذكرك ويعدّه</p>
   </header>
 
   <div class="modes" id="modes">
@@ -23,23 +23,53 @@
     <button type="button" class="mode" data-mode="tap">العدّ باللمس</button>
   </div>
 
+  <section class="adhkar">
+    <div class="adhkar-head">
+      <span class="opt-label">أذكاري</span>
+      <button type="button" class="linkbtn" id="addBtn">＋ ذكر جديد</button>
+    </div>
+    <div class="chips scroll" id="dhikrChips"></div>
+  </section>
+
+  <section class="card" id="addCard" hidden>
+    <div class="rec-top">
+      <span class="rec-name">ذكر جديد</span>
+      <span class="rec-time" id="addRecTime">—</span>
+    </div>
+    <input type="text" class="ref-input" id="newName" placeholder="اسم الذكر، مثل: سبحان الله" />
+    <div class="rec-actions" style="margin-top:9px">
+      <button type="button" class="btn" id="addRecBtn">تسجيل الذكر</button>
+      <button type="button" class="btn" id="addPlayBtn" hidden>استماع</button>
+    </div>
+    <div class="opt" style="margin-top:10px">
+      <span class="opt-label">الهدف</span>
+      <div class="chips" id="addTargets">
+        <button type="button" class="chip is-on" data-t="33">33</button>
+        <button type="button" class="chip" data-t="34">34</button>
+        <button type="button" class="chip" data-t="100">100</button>
+        <button type="button" class="chip" data-t="0">بلا حد</button>
+      </div>
+    </div>
+    <div class="rec-actions" style="margin-top:10px">
+      <button type="button" class="btn" id="addSave">حفظ الذكر</button>
+      <button type="button" class="btn ghost" id="addCancel">إلغاء</button>
+    </div>
+    <p class="rec-hint" id="addHint">اكتبي الاسم، سجّلي الذكر بصوتك مرة واحدة، اختاري الهدف، ثم احفظي.</p>
+  </section>
+
   <section class="card" id="recCard">
     <div class="rec-top">
-      <span class="rec-name" id="recName">لم تسجّلي ذكرًا بعد</span>
+      <span class="rec-name" id="recName">لا ذكر مختار</span>
       <span class="rec-time" id="recTime">—</span>
     </div>
     <div class="rec-actions">
-      <button type="button" class="btn" id="recBtn">تسجيل الذكر</button>
       <button type="button" class="btn" id="playBtn" hidden>استماع</button>
-      <button type="button" class="btn ghost" id="delBtn" hidden>حذف</button>
+      <button type="button" class="btn" id="recBtn">تسجيل من جديد</button>
+      <button type="button" class="btn ghost" id="renameBtn">إعادة تسمية</button>
+      <button type="button" class="btn ghost" id="delBtn">حذف</button>
     </div>
-    <div class="ref-row">
-      <span class="opt-label">عبارة الذكر</span>
-      <span class="ref-text" id="refText">لم تُحدَّد</span>
-      <button type="button" class="linkbtn" id="refEdit">تعديل</button>
-    </div>
-    <input type="text" class="ref-input" id="refInput" placeholder="اكتبي الذكر كما تقولينه" hidden />
-    <p class="rec-hint" id="recHint">قولي ذكرك مرة واحدة بوضوح، ثم أوقفي التسجيل. التسجيل يبقى على هاتفك.</p>
+    <input type="text" class="ref-input" id="renameInput" hidden />
+    <p class="tpl-line" id="tplLine" hidden></p>
   </section>
 
   <section class="stage">
@@ -48,24 +78,22 @@
         <circle class="ring-bg" cx="50" cy="50" r="46"></circle>
         <circle class="ring-fg" id="ringFg" cx="50" cy="50" r="46"></circle>
       </svg>
-      <span class="badge" id="badge" hidden>حسب الصوت</span>
+      <span class="badge" id="badge" hidden>مطابقة تسجيلي</span>
       <span class="num"><b id="count">0</b><i id="target">/ 33</i></span>
       <span class="state" id="stateText">جاهز</span>
-      <span class="meter" id="meter"><span class="meter-fill" id="meterFill"></span><span class="meter-mark" id="meterMark"></span></span>
+      <span class="meter" id="meter"><span class="meter-fill" id="meterFill"></span></span>
     </button>
-    <p class="check" id="checkText" hidden></p>
+    <p class="score-line" id="scoreLine" hidden></p>
     <button type="button" class="primary" id="startBtn">ابدئي العدّ</button>
     <p class="toast" id="toast" role="status" aria-live="polite"></p>
   </section>
 
   <section class="opts">
     <div class="opt">
-      <span class="opt-label">الهدف</span>
-      <div class="chips" id="targets">
-        <button type="button" class="chip is-on" data-t="33">33</button>
-        <button type="button" class="chip" data-t="34">34</button>
-        <button type="button" class="chip" data-t="100">100</button>
-        <button type="button" class="chip" data-t="0">بلا حد</button>
+      <span class="opt-label">طريقة العدّ</span>
+      <div class="methods" id="method">
+        <button type="button" class="method-btn is-on" data-method="match">مطابقة تسجيلي</button>
+        <button type="button" class="method-btn" data-method="level">حسب الصوت</button>
       </div>
     </div>
     <label class="opt" id="gapOpt">
@@ -81,7 +109,8 @@
 
   <footer class="bottom">
     <button type="button" class="ghost" id="reset">تصفير العدّاد</button>
-    <span class="rounds">الدورات المكتملة: <b id="rounds">0</b></span>
+    <a class="ghost link" href="./test.html">معايرة المطابقة</a>
+    <span class="rounds">الدورات: <b id="rounds">0</b></span>
   </footer>
 </div>
 <script type="module" src="./app.js"></script>

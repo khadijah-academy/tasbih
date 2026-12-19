@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<title>معايرة المطابقة — عِداد التسبيح</title>
+<meta name="theme-color" content="#0b2b26" />
+<link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+<div class="test">
+  <h1>معايرة المطابقة</h1>
+  <p class="note">
+    هذه الشاشة تعاير التطبيق على صوتك أنتِ. سجّلي ذكرك مرة، ثم كرّريه أمام الميكروفون خمس مرات،
+    وقولي مرتين كلامًا آخر (أو ذكرًا مختلفًا). التطبيق يعرض لكل مقطع «المسافة»: كلما صغرت كان أشبه بتسجيلك.
+    ضعي الحدّ بين أعلى مسافة لذكرك وأقل مسافة لغير ذكرك.
+  </p>
+
+  <section class="card">
+    <div class="row" style="justify-content:space-between">
+      <strong style="font-size:14px;color:var(--gold-soft)">١. التسجيل المرجعي</strong>
+      <span class="k" id="tplState">—</span>
+    </div>
+    <select id="pick" aria-label="الذكر"></select>
+    <div class="row" style="margin-top:9px">
+      <button type="button" class="btn" id="recBtn">تسجيل الذكر</button>
+      <button type="button" class="btn ghost" id="playBtn" hidden>استماع</button>
+    </div>
+    <p class="note" id="recNote" style="margin-top:8px"></p>
+  </section>
+
+  <section class="card">
+    <div class="row" style="justify-content:space-between">
+      <strong style="font-size:14px;color:var(--gold-soft)">٢. مقاطع مسموعة</strong>
+      <span class="k" id="listenState">متوقّف</span>
+    </div>
+    <div class="row" style="margin-top:9px">
+      <button type="button" class="primary" id="startBtn" style="max-width:220px">ابدئي الاستماع</button>
+    </div>
+    <div class="row" style="margin-top:12px;gap:12px">
+      <span class="k">آخر مسافة</span><span class="big" id="lastD">—</span>
+      <span class="verdict" id="lastVerdict" hidden></span>
+    </div>
+    <ul class="list" id="list" style="margin-top:10px"></ul>
+    <p class="stats" id="stats" style="margin:8px 0 0">لم يُسمع شيء بعد</p>
+  </section>
+
+  <section class="card">
+    <div class="row" style="justify-content:space-between">
+      <strong style="font-size:14px;color:var(--gold-soft)">٣. الحدّ</strong>
+      <span class="k">المسافة الأصغر = أشبه</span>
+    </div>
+    <div class="row" style="margin-top:10px">
+      <span class="big" id="thrVal">5.00</span>
+      <span class="k" id="thrHint"></span>
+    </div>
+    <input type="range" id="thr" min="2" max="8" step="0.05" value="5" />
+    <div class="row" style="margin-top:10px">
+      <button type="button" class="btn" id="suggestBtn">اقتراح من مقاطعك</button>
+      <button type="button" class="btn" id="saveBtn">احفظي الحدّ في التطبيق</button>
+    </div>
+    <p class="note" id="saveNote" style="margin-top:8px"></p>
+  </section>
+
+  <a class="back" href="./">رجوع إلى العدّاد</a>
+</div>
+<script type="module" src="./test.js"></script>
+</body>
+</html>
