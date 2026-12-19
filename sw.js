@@ -1,4 +1,4 @@
-const CACHE = 'tasbih-v5';
+const CACHE = 'tasbih-v6';
 const ASSETS = [
   './',
   './index.html',
