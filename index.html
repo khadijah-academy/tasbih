@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<title>عِداد التسبيح</title>
+<meta name="description" content="سجّلي ذكرك بصوتك، ثم كرّريه، والتطبيق يعدّ التكرارات. يعمل دون إنترنت." />
+<meta name="theme-color" content="#0b2b26" />
+<link rel="manifest" href="./manifest.webmanifest" />
+<link rel="icon" href="./icon-192.png" sizes="192x192" />
+<link rel="apple-touch-icon" href="./icon-192.png" />
+<link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+<div class="app">
+  <header class="top">
+    <h1>عِداد التسبيح</h1>
+    <p class="sub">سجّلي ذكرك بصوتك، ثم كرّريه، والتطبيق يعدّ التكرارات</p>
+  </header>
+
+  <div class="modes" id="modes">
+    <button type="button" class="mode is-on" data-mode="voice">العدّ بالصوت</button>
+    <button type="button" class="mode" data-mode="tap">العدّ باللمس</button>
+  </div>
+
+  <section class="card" id="recCard">
+    <div class="rec-top">
+      <span class="rec-name" id="recName">لم تسجّلي ذكرًا بعد</span>
+      <span class="rec-time" id="recTime">—</span>
+    </div>
+    <div class="rec-actions">
+      <button type="button" class="btn" id="recBtn">تسجيل الذكر</button>
+      <button type="button" class="btn" id="playBtn" hidden>استماع</button>
+      <button type="button" class="btn ghost" id="delBtn" hidden>حذف</button>
+    </div>
+    <div class="ref-row">
+      <span class="opt-label">عبارة الذكر</span>
+      <span class="ref-text" id="refText">لم تُحدَّد</span>
+      <button type="button" class="linkbtn" id="refEdit">تعديل</button>
+    </div>
+    <input type="text" class="ref-input" id="refInput" placeholder="اكتبي الذكر كما تقولينه" hidden />
+    <p class="rec-hint" id="recHint">قولي ذكرك مرة واحدة بوضوح، ثم أوقفي التسجيل. التسجيل يبقى على هاتفك.</p>
+  </section>
+
+  <section class="stage">
+    <button type="button" class="circle" id="circle" aria-label="العدّاد">
+      <svg class="ring" viewBox="0 0 100 100" aria-hidden="true">
+        <circle class="ring-bg" cx="50" cy="50" r="46"></circle>
+        <circle class="ring-fg" id="ringFg" cx="50" cy="50" r="46"></circle>
+      </svg>
+      <span class="badge" id="badge" hidden>حسب الصوت</span>
+      <span class="num"><b id="count">0</b><i id="target">/ 33</i></span>
+      <span class="state" id="stateText">جاهز</span>
+      <span class="meter" id="meter"><span class="meter-fill" id="meterFill"></span><span class="meter-mark" id="meterMark"></span></span>
+    </button>
+    <button type="button" class="primary" id="startBtn">ابدئي العدّ</button>
+    <p class="toast" id="toast" role="status" aria-live="polite"></p>
+  </section>
+
+  <section class="opts">
+    <div class="opt">
+      <span class="opt-label">الهدف</span>
+      <div class="chips" id="targets">
+        <button type="button" class="chip is-on" data-t="33">33</button>
+        <button type="button" class="chip" data-t="34">34</button>
+        <button type="button" class="chip" data-t="100">100</button>
+        <button type="button" class="chip" data-t="0">بلا حد</button>
+      </div>
+    </div>
+    <label class="opt" id="gapOpt">
+      <span class="opt-label">السكتة بين التكرارات</span>
+      <select id="gap">
+        <option value="250">سريعة جدًّا</option>
+        <option value="400">سريعة</option>
+        <option value="600" selected>متوسطة</option>
+        <option value="850">طويلة</option>
+      </select>
+    </label>
+  </section>
+
+  <footer class="bottom">
+    <button type="button" class="ghost" id="reset">تصفير العدّاد</button>
+    <span class="rounds">الدورات المكتملة: <b id="rounds">0</b></span>
+  </footer>
+</div>
+<script type="module" src="./app.js"></script>
+</body>
+</html>
