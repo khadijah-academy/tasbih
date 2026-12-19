@@ -35,7 +35,8 @@ const el = {
   gapOpt: document.getElementById('gapOpt'),
   reset: document.getElementById('reset'),
   rounds: document.getElementById('rounds'),
-  toast: document.getElementById('toast')
+  toast: document.getElementById('toast'),
+  checkText: document.getElementById('checkText')
 };
 
 const state = load();
@@ -194,9 +195,11 @@ el.recBtn.addEventListener('click', async function () {
     el.recBtn.classList.add('rec-on');
     el.recHint.hidden = false;
     el.recHint.textContent = 'جاري التسجيل… قولي ذكرك مرة واحدة بوضوح.';
-    if (recognizer.available()) {
-      recognizer.start({ lang: 'ar-SA', onFinal: function (t) { recogText += ' ' + t; } });
-    }
+    recognizer.localReady('ar-SA').then(function (ok) {
+      if (ok && recording) {
+        recognizer.startLocal({ lang: 'ar-SA', onFinal: function (t) { recogText += ' ' + t; } });
+      }
+    });
     clearInterval(recTimer);
     recTimer = setInterval(function () {
       el.recTime.textContent = secs(performance.now() - recStart);
@@ -318,24 +321,19 @@ function handleTranscript(text) {
   return hits;
 }
 
-function startSpeech() {
-  const ok = recognizer.start({
+/* التعرّف المحلي: تحقّق فقط، لا يغيّر العدّ */
+function startLocalCheck() {
+  const ok = recognizer.startLocal({
     lang: 'ar-SA',
-    onFinal: handleTranscript,
-    onError: function (err) {
-      if (err === 'not-allowed' || err === 'service-not-allowed') {
-        toast('لم يُسمح باستخدام الميكروفون.');
-        stopListening();
-        return;
-      }
-      if (strategy === 'speech' && listenState === 'listening') {
-        strategy = 'vad';
-        render();
-        toast('تعذّر التعرّف على الكلام. سأعدّ حسب الصوت.');
-      }
-    }
+    onFinal: function (text) {
+      lastActivity = Date.now();
+      const hits = countMatches(text, state.reference);
+      el.checkText.hidden = false;
+      el.checkText.textContent = hits > 0 ? 'التحقّق المحلي: العبارة مطابقة' : 'التحقّق المحلي: لم أتعرّف على العبارة';
+    },
+    onError: function () { el.checkText.hidden = true; }
   });
-  if (!ok) { strategy = 'vad'; render(); }
+  if (!ok) el.checkText.hidden = true;
 }
 
 async function startListening() {
@@ -343,8 +341,7 @@ async function startListening() {
   if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { toast('هذا المتصفح لا يدعم الميكروفون.'); return; }
   if (state.mode === 'tap') return;
 
-  const wantSpeech = !!state.reference && recognizer.available() && navigator.onLine !== false;
-  strategy = wantSpeech ? 'speech' : 'vad';
+  strategy = 'vad';
 
   try {
     unlockAudio();
@@ -353,7 +350,10 @@ async function startListening() {
     listenState = 'listening';
     lastActivity = Date.now();
     detectorPhase = 'calibrate';
-    if (strategy === 'speech') startSpeech();
+    el.checkText.hidden = true;
+    recognizer.localReady('ar-SA').then(function (ok) {
+      if (ok && listenState === 'listening') startLocalCheck();
+    });
     startPauseWatch();
     render();
   } catch (err) {
