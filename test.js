@@ -181,10 +181,18 @@ async function loadSelected(id) {
 })();
 
 /* ---------- الاستماع والقياس ---------- */
+function finiteFeat(x) {
+  if (!x || !x.data || !x.rows || !x.cols) return false;
+  for (let i = 0; i < x.data.length; i++) if (!isFinite(x.data[i])) return false;
+  return true;
+}
+
 function distanceToTemplate(f) {
+  if (!finiteFeat(tpl) || !finiteFeat(f)) return { distance: 99, ratio: 0, frames: f ? f.rows : 0, reason: 'invalid' };
   const ratio = Math.abs(f.rows - tpl.rows) / Math.max(f.rows, tpl.rows);
   if (ratio > MAX_LEN_RATIO) return { distance: 99, ratio: ratio, frames: f.rows, reason: 'duration' };
   const d = dtw(tpl, f);
+  if (!isFinite(d.distance)) return { distance: 99, ratio: ratio, frames: f.rows, reason: 'invalid' };
   return { distance: d.distance, ratio: ratio, frames: f.rows, reason: 'ok' };
 }
 
@@ -232,10 +240,10 @@ function renderRows() {
   el.list.innerHTML = '';
   rows.forEach(function (r) {
     const li = document.createElement('li');
-    const ok = r.distance <= threshold;
+    const ok = r.d <= threshold;
     li.className = r.label === 'pos' ? 'ok' : r.label === 'neg' ? 'no' : '';
     const left = document.createElement('span');
-    left.textContent = '#' + r.id + '  ' + (r.distance >= 99 ? 'طويل/قصير جدًّا' : fmt(r.distance)) +
+    left.textContent = '#' + r.id + '  ' + (r.reason === 'invalid' ? 'مقطع غير صالح' : r.d >= 99 ? 'طويل/قصير جدًّا' : fmt(r.d)) +
       (r.ratio ? '  (' + Math.round(r.ratio * 100) + '٪ فرق طول)' : '');
     const right = document.createElement('span');
     if (r.label === 'pos') { right.textContent = 'ذكري ✓'; right.style.color = '#bfe8d4'; }
